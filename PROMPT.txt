@@ -1,0 +1,16 @@
+Create me aa Financial simulation game  with an interface like binance futures.
+adapted to kids(level beginer) an Expert for adult.
+The game must takes BNB prices, 
+Check if there is an order.
+Check if the order has passed or failed.
+We can use leverage.
+
+in HTML/JAVASCRIPT
+and we need to save account/winrate …  for each users
+You can add help for each zone.
+Can you make the app in english and french with a selection for each users
+
+the game need to increment or decrement if the user win or loose
+with a login system for each user. Each user begin the game with 100$
+All settings for each user must be stored in a file.
+The game must have one button to load the game and one button to save the game(account user/winrate ...

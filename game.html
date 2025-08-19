@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BNB Futures Simulator</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, Arial, sans-serif; margin: 0; padding: 1rem; background: #0f1115; color: #e9eef3; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  h1, h2 { margin: 0 0 .6rem 0; }
+  .panel { background: #171a21; padding: 1rem; border-radius: 10px; margin-top: 1rem; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+  label { display: inline-block; margin: .25rem 0; }
+  input, select, button { background: #0f131a; color: #e9eef3; border: 1px solid #2a3240; border-radius: 8px; padding: .5rem .65rem; margin: .15rem .25rem .15rem 0; }
+  button { cursor: pointer; }
+  button.primary { background: #2b6ef2; border-color: #2b6ef2; }
+  button.warn { background: #b6243d; border-color: #b6243d; }
+  .hidden { display: none !important; }
+  .muted { color: #98a6b7; font-size: .9rem; }
+  .price { font-size: 2rem; font-weight: 700; letter-spacing: .4px; }
+  small { color: #9aa4b2; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="controls">
+    <label for="langSelect">🌐</label>
+    <select id="langSelect" aria-label="Language">
+      <option value="en">English</option>
+      <option value="fr">Français</option>
+    </select>
+    <button id="logoutBtn" class="warn hidden"></button>
+  </div>
+</header>
+
+<!-- Login Panel -->
+<div id="loginPanel" class="panel">
+  <h2 id="loginTitle"></h2>
+  <div class="controls">
+    <label id="usernameLabel" for="usernameInput"></label>
+    <input id="usernameInput" type="text" maxlength="24" placeholder="username" />
+    <button id="loginBtn" class="primary"></button>
+  </div>
+  <div class="controls">
+    <button id="loadExistingBtn">📂</button>
+    <button id="loadFileBtn">⬆️</button>
+    <button id="continueBtn" class="hidden">➡️</button>
+    <input id="fileInput" type="file" accept="application/json" class="hidden" />
+  </div>
+  <p id="loginNote" class="muted"></p>
+</div>
+
+<!-- Game Area -->
+<div id="gameArea" class="hidden">
+  <div class="row">
+    <div class="panel">
+      <h2 id="priceLabel"></h2>
+      <div id="price" class="price">—</div>
+      <small id="priceNote"></small>
+    </div>
+
+    <div class="panel">
+      <h2 id="orderLabel"></h2>
+      <div class="controls">
+        <label id="sideLabel"></label>
+        <select id="side">
+          <option value="long">Long</option>
+          <option value="short">Short</option>
+        </select>
+
+        <label id="typeLabel"></label>
+        <select id="orderType">
+          <option value="market">Market</option>
+          <option value="limit">Limit</option>
+        </select>
+
+        <input id="limitPrice" type="number" step="0.01" placeholder="Limit" />
+      </div>
+
+      <div class="controls">
+        <label id="levLabel"></label>
+        <input id="leverage" type="number" min="1" max="20" value="1" />
+        <label id="notionalLabel"></label>
+        <input id="notional" type="number" min="1" step="1" value="10" />
+        <button id="placeOrderBtn" class="primary"></button>
+      </div>
+
+      <small id="orderHelp" class="muted"></small>
+    </div>
+
+    <div class="panel">
+      <h2 id="statsLabel"></h2>
+      <div id="stats"></div>
+      <div class="controls">
+        <button id="saveBtn">💾</button>
+        <button id="resetBtn" class="warn"></button>
+        <span class="muted" id="persistNote"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =========================
+   Localization
+========================= */
+const i18n = {
+  en: {
+    title: "BNB Futures Simulator",
+    loginTitle: "Log in",
+    usernameLabel: "Username:",
+    loginBtn: "Enter",
+    logoutBtn: "Log out",
+    loadExistingBtn: "Load profile",
+    loadFileBtn: "Import from file",
+    continueBtn: "Continue last user",
+    loginNote: "Create or load a profile. New users start with $100.",
+    priceLabel: "Current BNB Price",
+    priceNote: "Live BNB/USDT price stream.",
+    orderLabel: "Place order",
+    sideLabel: "Direction:",
+    typeLabel: "Type:",
+    levLabel: "Leverage:",
+    notionalLabel: "Size ($):",
+    orderHelp: "Market fills instantly. Limit fills only if the limit is already hit in this demo.",
+    placeOrderBtn: "Place",
+    statsLabel: "Account stats",
+    bal: "Balance",
+    wins: "Wins",
+    losses: "Losses",
+    resetBtn: "Reset user to $100",
+    persistNote: "Profiles are stored only in this browser (localStorage). Use Save to download a file.",
+    alerts: {
+      enterUser: "Please enter a username.",
+      priceNotReady: "Price not ready yet. Please wait a moment.",
+      enterLimit: "Please enter a valid limit price.",
+      limitNotFilled: "Limit not filled yet.",
+      tradeWin: (p) => `✅ Win! +$${p}`,
+      tradeLoss: (p) => `❌ Loss... $${p}`,
+      resetConfirm: (u) => `Reset profile "${u}" to $100? This cannot be undone.`,
+      noProfiles: "No saved profiles found.",
+      chooseUserPrompt: (list) => `Enter a username from: ${list}`,
+      importOk: (u) => `Imported profile "${u}".`,
+      importBad: "Invalid profile file.",
+      continueAs: (u) => `Continue as ${u}`
+    }
+  },
+  fr: {
+    title: "Simulateur de Futures BNB",
+    loginTitle: "Connexion",
+    usernameLabel: "Nom d’utilisateur :",
+    loginBtn: "Entrer",
+    logoutBtn: "Se déconnecter",
+    loadExistingBtn: "Charger un profil",
+    loadFileBtn: "Importer un fichier",
+    continueBtn: "Continuer dernier utilisateur",
+    loginNote: "Créez ou chargez un profil. Les nouveaux utilisateurs commencent avec 100 $.",
+    priceLabel: "Prix actuel du BNB",
+    priceNote: "Flux de prix en direct BNB/USDT.",
+    orderLabel: "Passer un ordre",
+    sideLabel: "Direction :",
+    typeLabel: "Type :",
+    levLabel: "Effet de levier :",
+    notionalLabel: "Taille ($) :",
+    orderHelp: "Marché se remplit instantanément. Limite ne se remplit que si le prix est déjà atteint dans cette démo.",
+    placeOrderBtn: "Placer",
+    statsLabel: "Statistiques du compte",
+    bal: "Solde",
+    wins: "Victoires",
+    losses: "Défaites",
+    resetBtn: "Réinitialiser à 100 $",
+    persistNote: "Les profils sont stockés uniquement dans ce navigateur. Utilisez Enregistrer pour télécharger un fichier.",
+    alerts: {
+      enterUser: "Veuillez saisir un nom d’utilisateur.",
+      priceNotReady: "Prix non prêt. Patientez un instant.",
+      enterLimit: "Veuillez entrer un prix limite valide.",
+      limitNotFilled: "Limite non exécutée.",
+      tradeWin: (p) => `✅ Gagné ! +$${p}`,
+      tradeLoss: (p) => `❌ Perdu... $${p}`,
+      resetConfirm: (u) => `Réinitialiser le profil « ${u} » à 100 $ ? Action irréversible.`,
+      noProfiles: "Aucun profil enregistré.",
+      chooseUserPrompt: (list) => `Saisissez un nom d’utilisateur parmi : ${list}`,
+      importOk: (u) => `Profil « ${u} » importé.`,
+      importBad: "Fichier de profil invalide.",
+      continueAs: (u) => `Continuer en tant que ${u}`
+    }
+  }
+};
+
+let lang = localStorage.getItem('bnb_lang') || 'en';
+const T = () => i18n[lang];
+
+/* =========================
+   State & Persistence
+========================= */
+const LS_PROFILES = 'bnb_profiles_v1';
+const LS_LAST = 'bnb_lastUser';
+
+let profiles = loadProfiles();
+let currentUser = null;
+let currentPrice = 0;
+
+function loadProfiles() {
+  try {
+    const raw = localStorage.getItem(LS_PROFILES);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+function saveProfiles() {
+  localStorage.setItem(LS_PROFILES, JSON.stringify(profiles));
+}
+function ensureProfile(username) {
+  if (!profiles[username]) {
+    profiles[username] = { username, balance: 100, win: 0, loss: 0, createdAt: isoNow(), updatedAt: isoNow() };
+    saveProfiles();
+  }
+  return profiles[username];
+}
+function isoNow() { return new Date().toISOString(); }
+
+/* =========================
+   DOM helpers
+========================= */
+const $ = (id) => document.getElementById(id);
+
+function applyLang() {
+  $('title').textContent = T().title;
+  $('loginTitle').textContent = T().loginTitle;
+  $('usernameLabel').textContent = T().usernameLabel;
+  $('loginBtn').textContent = T().loginBtn;
+  $('logoutBtn').textContent = T().logoutBtn;
+  $('loadExistingBtn').textContent = T().loadExistingBtn;
+  $('loadFileBtn').textContent = T().loadFileBtn;
+  $('continueBtn').textContent = T().continueBtn;
+  $('loginNote').textContent = T().loginNote;
+
+  $('priceLabel').textContent = T().priceLabel;
+  $('priceNote').textContent = T().priceNote;
+  $('orderLabel').textContent = T().orderLabel;
+  $('sideLabel').textContent = T().sideLabel;
+  $('typeLabel').textContent = T().typeLabel;
+  $('levLabel').textContent = T().levLabel;
+  $('notionalLabel').textContent = T().notionalLabel;
+  $('orderHelp').textContent = T().orderHelp;
+  $('placeOrderBtn').textContent = T().placeOrderBtn;
+  $('statsLabel').textContent = T().statsLabel;
+  $('resetBtn').textContent = T().resetBtn;
+  $('persistNote').textContent = T().persistNote;
+}
+
+function setLang(newLang) {
+  lang = newLang;
+  localStorage.setItem('bnb_lang', lang);
+  applyLang();
+  updateStats();
+}
+
+/* =========================
+   UI logic
+========================= */
+function showLogin() {
+  $('loginPanel').classList.remove('hidden');
+  $('gameArea').classList.add('hidden');
+  $('logoutBtn').classList.add('hidden');
+  // show continue if last user exists
+  const last = localStorage.getItem(LS_LAST);
+  if (last && profiles[last]) {
+    $('continueBtn').classList.remove('hidden');
+    $('continueBtn').textContent = T().continueBtn + " (" + last + ")";
+  } else {
+    $('continueBtn').classList.add('hidden');
+  }
+}
+
+function showGame() {
+  $('loginPanel').classList.add('hidden');
+  $('gameArea').classList.remove('hidden');
+  $('logoutBtn').classList.remove('hidden');
+  updateStats();
+}
+
+function login(username) {
+  username = (username || '').trim();
+  if (!username) { alert(T().alerts.enterUser); return; }
+  ensureProfile(username);
+  currentUser = username;
+  localStorage.setItem(LS_LAST, currentUser);
+  showGame();
+}
+
+/* =========================
+   Event wiring
+========================= */
+document.addEventListener('DOMContentLoaded', () => {
+  // Init language and texts
+  $('langSelect').value = lang;
+  applyLang();
+
+  // Show login by default
+  showLogin();
+
+  $('langSelect').addEventListener('change', (e) => setLang(e.target.value));
+
+  $('loginBtn').addEventListener('click', () => login($('usernameInput').value));
+
+  $('continueBtn').addEventListener('click', () => {
+    const last = localStorage.getItem(LS_LAST);
+    if (last && profiles[last]) {
+      currentUser = last;
+      showGame();
+    } else {
+      showLogin();
+    }
+  });
+
+  $('loadExistingBtn').addEventListener('click', () => {
+    const users = Object.keys(profiles);
+    if (!users.length) { alert(T().alerts.noProfiles); return; }
+    const u = prompt(T().alerts.chooseUserPrompt(users.join(', ')));
+    if (u && profiles[u]) login(u);
+  });
+
+  $('loadFileBtn').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      // Accept either full profile with username or ask for one
+      let u = (data && typeof data.username === 'string' && data.username.trim()) ? data.username.trim() : null;
+      if (!u) {
+        u = prompt(T().alerts.chooseUserPrompt('choose a new username for this import'));
+        if (!u) return;
+      }
+      // Validate minimal fields
+      const profile = {
+        username: u,
+        balance: Number.isFinite(+data.balance) ? Number(+data.balance) : 100,
+        win: Number.isFinite(+data.win) ? Number(+data.win) : 0,
+        loss: Number.isFinite(+data.loss) ? Number(+data.loss) : 0,
+        createdAt: data.createdAt || isoNow(),
+        updatedAt: isoNow()
+      };
+      profiles[u] = profile;
+      saveProfiles();
+      alert(T().alerts.importOk(u));
+      login(u);
+    } catch {
+      alert(T().alerts.importBad);
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  $('logoutBtn').addEventListener('click', () => {
+    currentUser = null;
+    showLogin();
+  });
+
+  $('resetBtn').addEventListener('click', () => {
+    if (!currentUser) return;
+    if (!confirm(T().alerts.resetConfirm(currentUser))) return;
+    profiles[currentUser] = {
+      username: currentUser,
+      balance: 100,
+      win: 0,
+      loss: 0,
+      createdAt: profiles[currentUser]?.createdAt || isoNow(),
+      updatedAt: isoNow()
+    };
+    saveProfiles();
+    updateStats();
+  });
+
+  $('saveBtn').addEventListener('click', () => {
+    if (!currentUser) return;
+    const blob = new Blob([JSON.stringify(profiles[currentUser], null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${currentUser}_bnb_profile.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  $('placeOrderBtn').addEventListener('click', onPlaceOrder);
+
+  // Start price stream
+  startPriceStream();
+});
+
+/* =========================
+   Price stream
+========================= */
+function startPriceStream() {
+  const el = $('price');
+  try {
+    const ws = new WebSocket('wss://stream.binance.com:9443/ws/bnbusdt@trade');
+    ws.onmessage = (evt) => {
+      const data = JSON.parse(evt.data);
+      currentPrice = parseFloat(data.p);
+      el.textContent = `$${formatMoney(currentPrice)}`;
+    };
+    ws.onerror = () => { /* keep UI usable even if stream errors */ };
+  } catch {
+    el.textContent = '—';
+  }
+}
+
+/* =========================
+   Orders & P/L
+========================= */
+function onPlaceOrder() {
+  if (!currentUser) return;
+  if (!currentPrice || !isFinite(currentPrice)) { alert(T().alerts.priceNotReady); return; }
+
+  const side = $('side').value; // long | short
+  const type = $('orderType').value; // market | limit
+  const lev = clamp(parseFloat($('leverage').value) || 1, 1, 20);
+  const notional = Math.max(1, Math.floor(parseFloat($('notional').value) || 10));
+
+  let entryPrice = currentPrice;
+
+  if (type === 'limit') {
+    const limitP = parseFloat($('limitPrice').value);
+    if (!isFinite(limitP)) { alert(T().alerts.enterLimit); return; }
+    const isLong = side === 'long';
+    const filled = isLong ? (limitP <= currentPrice) : (limitP >= currentPrice);
+    if (!filled) { alert(T().alerts.limitNotFilled); return; }
+    entryPrice = limitP;
+  }
+
+  // Simulate outcome: 50/50 win-loss
+  const winTrade = Math.random() > 0.5;
+
+  // Simple P/L model: profit = ± (notional / 10) * leverage
+  const unit = notional / 10;
+  const raw = unit * lev;
+  const profit = winTrade ? raw : -raw;
+
+  const p = profiles[currentUser];
+  p.balance = round2(p.balance + profit);
+  if (winTrade) p.win++; else p.loss++;
+  p.updatedAt = isoNow();
+  saveProfiles();
+  updateStats();
+
+  const disp = formatMoney(Math.abs(profit));
+  alert(winTrade ? T().alerts.tradeWin(disp) : T().alerts.tradeLoss(disp));
+}
+
+/* =========================
+   Stats UI
+========================= */
+function updateStats() {
+  const el = $('stats');
+  if (!currentUser) { el.textContent = ''; return; }
+  const p = profiles[currentUser];
+  const cAt = new Date(p.createdAt);
+  const uAt = new Date(p.updatedAt);
+  el.innerHTML = `
+    <div><strong>${T().bal}:</strong> $${formatMoney(p.balance)}</div>
+    <div><strong>${T().wins}:</strong> ${p.win}</div>
+    <div><strong>${T().losses}:</strong> ${p.loss}</div>
+    <div class="muted">${cAt.toLocaleString()}</div>
+    <div class="muted">${uAt.toLocaleString()}</div>
+  `;
+}
+
+/* =========================
+   Helpers
+========================= */
+function formatMoney(n) { return Number(n).toFixed(2); }
+function round2(n) { return Math.round(n * 100) / 100; }
+function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
+</script>
+</body>
+</html>
+```s
